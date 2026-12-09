@@ -51,6 +51,9 @@
     async function reports() {
         const rows = await allRows('bitacoras', '*,equipo:equipos(nombre),area:areas_mantenimiento(nombre),tecnico:tecnicos(nombre),turno:turnos(descripcion)', 'id_bitacora');
         return rows.map(({ equipo, area, tecnico, turno, ...row }) => ({ ...row,
+            repuestos_inventario: row.detalles_repuestos || '',
+            detalles_repuestos: [row.detalles_repuestos, ...(row.repuestos_manuales || []).map(p =>
+                `${p.nombre} (Cant: ${p.cantidad} ${p.unidad}) [Fuera de inventario]`)].filter(Boolean).join('; '),
             nombre_equipo: equipo?.nombre || null, nombre_area: area?.nombre || null,
             nombre_tecnico: tecnico?.nombre || '', turno: turno?.descripcion || '',
         })).sort((a, b) => new Date(b.fecha_registro) - new Date(a.fecha_registro) || b.id_bitacora - a.id_bitacora);
@@ -84,7 +87,12 @@
                 const entry = route.match(/^\/api\/piezas\/(\d+)\/entradas$/);
                 const notification = route.match(/^\/api\/notificaciones\/(\d+)\/leer$/);
                 let changed;
-                if (/^\/api\/actividades\/[0-9a-f-]{36}$/i.test(route) && method === 'DELETE') {
+                if (/^\/api\/bitacoras\/\d+\/repuestos-manuales$/.test(route) && method === 'PUT') {
+                    changed = await result(client.rpc('guardar_repuestos_manuales', {
+                        p_folio: Number(route.split('/')[3]), p_revision: body.revision,
+                        p_repuestos: body.repuestos
+                    }));
+                } else if (/^\/api\/actividades\/[0-9a-f-]{36}$/i.test(route) && method === 'DELETE') {
                     changed = await result(client.rpc('eliminar_actividad', {
                         p_id: route.split('/')[3], p_revision: body.revision
                     }));

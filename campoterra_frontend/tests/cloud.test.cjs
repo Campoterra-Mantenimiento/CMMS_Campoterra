@@ -7,7 +7,7 @@ const { randomUUID } = require('node:crypto');
 
 function setup(role = 'encargado') {
     const store = () => { const map = new Map(); return { getItem: k => map.get(k) || null, setItem: (k,v) => map.set(k,v), removeItem: k => map.delete(k) }; };
-    const state = { calls: [], rpcCalls: [], signedOut: false, failEntry: false };
+    const state = { calls: [], rpcCalls: [], signedOut: false, failEntry: false, reportExtras: {} };
     const client = {
         auth: {
             getSession: async () => ({ data: { session: { user: { id: 'test' } } } }),
@@ -28,7 +28,7 @@ function setup(role = 'encargado') {
                 const rows = Array.from({ length: 501 }, (_, i) => table === 'bitacoras'
                     ? { id_bitacora: i+1, fecha_registro: '2026-10-08T17:00:00Z', tipo_mantenimiento: 'Preventivo', equipo: { nombre: '<img onerror=bad>' }, area: { nombre: 'Área' }, tecnico: { nombre: 'Técnico' }, turno: { descripcion: 'Turno' } }
                     : { id_pieza: i+1, nombre: 'Pieza', stock: 8 });
-                return { data: rows.slice(start, end+1) };
+                return { data: rows.slice(start, end+1).map(row => table === 'bitacoras' ? {...row, ...state.reportExtras} : row) };
             } };
             return query;
         },
@@ -142,4 +142,20 @@ test('actividades consulta el rango completo y guarda mediante la función del e
  assert.equal((await api.request('/api/actividades',{method:'DELETE'})).status,405);
  const device=setup('dispositivo');
  assert.equal((await device.api.request('/api/actividades?desde=2026-11-01&hasta=2026-11-07')).status,403);
+});
+
+test('repuestos externos se incluyen en consultas y exportaciones sin perder los originales', async () => {
+    const {api,state} = setup();
+    state.reportExtras = {detalles_repuestos:'Banda (Cant: 1)', revision_repuestos:2,
+        repuestos_manuales:[{nombre:'<Pieza externa>',cantidad:2.5,unidad:'metros'}]};
+    const rows = await (await api.request('/api/bitacoras')).json();
+    assert.equal(rows[0].repuestos_inventario,'Banda (Cant: 1)');
+    assert.equal(rows[0].detalles_repuestos,'Banda (Cant: 1); <Pieza externa> (Cant: 2.5 metros) [Fuera de inventario]');
+    const response=await api.request('/api/bitacoras/7/repuestos-manuales',{method:'PUT',
+        body:JSON.stringify({revision:2,repuestos:state.reportExtras.repuestos_manuales})});
+    assert.equal(response.status,200);
+    const call=state.rpcCalls.find(c=>c.name==='guardar_repuestos_manuales');
+    assert.equal(call.args.p_folio,7);
+    assert.equal(call.args.p_revision,2);
+    assert.equal(call.args.p_repuestos[0].cantidad,2.5);
 });

@@ -231,7 +231,8 @@
 
     <script src="vendor/supabase-2.117.2.js"></script>
     <script src="config.js"></script>
-    <script src="cloud.js"></script>
+    <script src="cloud.js?v=20261209-repuestos"></script>
+    <script src="repuestos-manuales.js?v=20261209-1"></script>
     <script src="auth.js"></script>
     <script src="vendor/exceljs-4.4.0.min.js"></script>
     <script src="report-logo.js"></script>
@@ -423,7 +424,7 @@
                     </td>
                 `;
                 fila.querySelector('.btn-detalles').addEventListener('click', () => {
-                    verDetalles(b.descripcion, b.detalles_repuestos);
+                    verDetalles(b);
                 });
                 tbody.appendChild(fila);
             });
@@ -453,9 +454,10 @@
         }
 
         // Función para abrir modal de detalles
-        function verDetalles(descripcion, repuestos) {
-            document.getElementById('detalleDescripcion').textContent = descripcion || "Sin descripción proporcionada.";
-            document.getElementById('detalleRepuestos').textContent = repuestos || "Ninguno.";
+        function verDetalles(bitacora) {
+            document.getElementById('detalleDescripcion').textContent = bitacora.descripcion || "Sin descripción proporcionada.";
+            document.getElementById('detalleRepuestos').textContent = bitacora.detalles_repuestos || "Ninguno.";
+            CampoterraRepuestosManuales.open(bitacora);
             
             const modal = new bootstrap.Modal(document.getElementById('modalDetalles'));
             modal.show();
