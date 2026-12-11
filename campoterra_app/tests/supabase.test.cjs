@@ -36,6 +36,9 @@ test('report payload conserva fecha de captura y no transmite etiquetas locales'
   assert.equal(a.tipo_trabajo, 'Preventivo');
   assert.equal(api.reportPayload({ ...report, tipo_trabajo: 'correctivo' }, '2026-10-06T12:00:00Z').tipo_trabajo, 'Correctivo');
   assert.equal(a.piezas[0].name, undefined);
+  const fractional = api.reportPayload({ ...report, piezas: [{partId:2,qty:0.25,unidad:'litro',name:'Pintura'}] }, '2026-10-06T12:00:00Z');
+  assert.equal(fractional.piezas[0].qty, 0.25);
+  assert.equal(fractional.piezas[0].unidad, 'litro');
   assert.throws(() => api.reportPayload(report), /fecha/);
 });
 test('errores de permisos pausan sincronización; stock conserva 409', async () => {

@@ -8,7 +8,8 @@ import {
   TextInput,
   useWindowDimensions,
   Image,
-  Alert
+  Alert,
+  Modal
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -24,6 +25,7 @@ import {
   subscribeToSync,
   syncPendingReports,
 } from '../services/offlineSync';
+import { parseQuantity, unitLabel } from '../utils/units';
 // import Voice from '@react-native-voice/voice';
 
 
@@ -137,6 +139,9 @@ export default function NewReportScreen({ navigation, route }) {
   // ==========================================
 
   const [equiposList, setEquiposList] = useState([]);
+  const [quantityPart, setQuantityPart] = useState(null);
+  const [quantityText, setQuantityText] = useState('');
+  const [quantityError, setQuantityError] = useState('');
   const [partsInventory, setPartsInventory] = useState([]); // Estado para las piezas
 useEffect(() => {
     const loadData = async () => {
@@ -159,7 +164,8 @@ useEffect(() => {
           id: p.id_pieza,
           name: p.nombre,
           code: p.codigo,
-          stock: p.stock,
+          stock: Number(p.stock),
+          unit: p.unidad_medida ?? null,
           category: p.categoria,
           icon: p.icon || 'cog-outline'
         }));
@@ -179,7 +185,8 @@ useEffect(() => {
           id: p.id_pieza,
           name: p.nombre,
           code: p.codigo,
-          stock: p.stock,
+          stock: Number(p.stock),
+          unit: p.unidad_medida ?? null,
           category: p.categoria,
           icon: p.icon || 'cog-outline'
         })));
@@ -262,45 +269,19 @@ useEffect(() => {
 
 
   const addPart = (partId) => {
-
-    const existing = cart.find(
-      c => c.partId === partId
-    );
     const part = partsInventory.find(p => p.id === partId);
-    const currentQty = existing ? existing.qty : 0;
-
-    if (part && currentQty >= part.stock) {
-      Alert.alert(
-        'Stock insuficiente',
-        `Solo hay ${part.stock} unidad${part.stock === 1 ? '' : 'es'} disponible${part.stock === 1 ? '' : 's'} de ${part.name}.`
-      );
-      return;
-    }
-
-    if (existing) {
-
-      setCart(
-        cart.map(
-          c =>
-            c.partId === partId
-              ? { ...c, qty: c.qty + 1 }
-              : c
-        )
-      );
-
-    } else {
-
-      setCart([
-        ...cart,
-        {
-          partId,
-          qty: 1
-        }
-      ]);
-
-    }
+    if (!part?.unit) { Alert.alert('Unidad sin definir', 'Pide al encargado que defina la unidad de esta refacción y vuelve a abrir el reporte con conexión.'); return; }
+    setQuantityPart(part);
+    setQuantityText(String(cart.find(c => c.partId === partId)?.qty ?? Math.min(1,part.stock)));
+    setQuantityError('');
   };
-
+  const saveQuantity = () => {
+    try {
+      const qty = parseQuantity(quantityText,quantityPart.unit,quantityPart.stock);
+      setCart(previous => [...previous.filter(c => c.partId !== quantityPart.id), {partId:quantityPart.id, qty, unidad:quantityPart.unit}]);
+      setQuantityPart(null);
+    } catch(error) { setQuantityError(error.message); }
+  };
 
   const removePart = (partId) => {
 
@@ -314,7 +295,7 @@ useEffect(() => {
         cart.map(
           c =>
             c.partId === partId
-              ? { ...c, qty: c.qty - 1 }
+              ? { ...c, qty: Math.round((c.qty - 1) * 1000) / 1000 }
               : c
         )
       );
@@ -362,6 +343,14 @@ useEffect(() => {
     }
 
 
+    for (const item of cart) {
+      const part = partsInventory.find(p => p.id === item.partId);
+      if (!part || !item.unidad || item.unidad !== part.unit) {
+        Alert.alert('Revisa las refacciones', 'Hay una refacción sin unidad o con un catálogo anterior. Vuelve a seleccionarla antes de guardar.'); return;
+      }
+      try { parseQuantity(item.qty,item.unidad,part.stock); }
+      catch(error) { Alert.alert('Cantidad inválida', error.message); return; }
+    }
     // Empaquetamos toda la información de los 4 pasos
     const reportData = {
       area_id: selectedAreaId,
@@ -1779,7 +1768,7 @@ useEffect(() => {
                       <Text
                         style={styles.partStock}
                       >
-                        {part.stock} en stock
+                        {part.stock} {unitLabel(part.unit)} disponibles
                       </Text>
 
                     </View>
@@ -1807,11 +1796,9 @@ useEffect(() => {
                         </TouchableOpacity>
 
 
-                        <Text
-                          style={styles.qtyText}
-                        >
-                          {qty}
-                        </Text>
+                        <TouchableOpacity onPress={() => addPart(part.id)} accessibilityLabel="Editar cantidad">
+                          <Text style={styles.qtyText}>{qty}</Text>
+                        </TouchableOpacity>
 
 
                         <TouchableOpacity
@@ -1990,7 +1977,7 @@ useEffect(() => {
                       <Text
                         style={styles.qtyTextCart}
                       >
-                        {item.qty}
+                        {item.qty} {unitLabel(item.unidad)}
                       </Text>
 
 
@@ -2098,6 +2085,21 @@ useEffect(() => {
   return (
 
     <View style={styles.mainContainer}>
+      <Modal visible={!!quantityPart} transparent animationType="fade" onRequestClose={() => setQuantityPart(null)}>
+        <View style={{flex:1,backgroundColor:'rgba(0,0,0,0.6)',justifyContent:'center',padding:24}}>
+          <View style={{backgroundColor:'#fff',borderRadius:20,padding:24}}>
+            <Text style={{fontSize:22,fontWeight:'bold'}}>{quantityPart?.name}</Text>
+            <Text style={{marginVertical:12}}>Cantidad en {unitLabel(quantityPart?.unit)}. Disponible: {quantityPart?.stock}.</Text>
+            <Text>Hasta tres decimales. En litros: 0.5 es medio litro y 0.25 son 250 ml. En mililitros: escribe 250.</Text>
+            <TextInput accessibilityLabel="Cantidad utilizada" keyboardType="decimal-pad" value={quantityText} onChangeText={setQuantityText} style={{borderWidth:1,borderColor:'#94a3b8',padding:12,fontSize:22,marginVertical:16}} />
+            {!!quantityError && <Text accessibilityRole="alert" style={{color:'#b91c1c'}}>{quantityError}</Text>}
+            <View style={{flexDirection:'row',justifyContent:'space-between',marginTop:16}}>
+              <TouchableOpacity onPress={() => setQuantityPart(null)}><Text style={{fontSize:18,padding:10}}>Cancelar</Text></TouchableOpacity>
+              <TouchableOpacity onPress={saveQuantity}><Text style={{fontSize:18,color:'#0055cc',fontWeight:'bold',padding:10}}>Guardar cantidad</Text></TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       <View style={styles.backgroundWrapper}>
 

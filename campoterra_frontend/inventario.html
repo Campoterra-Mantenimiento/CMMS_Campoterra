@@ -207,7 +207,7 @@
                     <div id="entradaError" class="alert alert-danger d-none" role="alert"></div>
                     <div class="mb-3"><label for="entradaPieza" class="form-label">Pieza *</label><select id="entradaPieza" class="form-select" required></select></div>
                     <div class="row g-3">
-                        <div class="col-sm-4"><label for="entradaCantidad" class="form-label">Cantidad *</label><input id="entradaCantidad" type="number" min="1" step="1" class="form-control" value="1" required></div>
+                        <div class="col-sm-4"><label for="entradaCantidad" class="form-label">Cantidad <span id="entradaUnidad"></span> *</label><input id="entradaCantidad" type="number" min="0.001" step="0.001" max="2147483647" class="form-control" value="1" required></div>
                         <div class="col-sm-8"><label for="entradaMotivo" class="form-label">Motivo (opcional)</label><input id="entradaMotivo" type="text" class="form-control" placeholder="Ej. Compra, reabastecimiento"></div>
                     </div>
                 </div>
@@ -224,6 +224,7 @@
                     <div class="mb-3"><label for="refaccionNombre" class="form-label">Nombre</label><input id="refaccionNombre" class="form-control" maxlength="100" required placeholder="Rodamiento 6205"></div>
                     <div class="mb-3"><label for="refaccionCodigo" class="form-label">Código único</label><input id="refaccionCodigo" class="form-control" maxlength="50" required placeholder="REF-001"></div>
                     <div class="mb-3"><label for="refaccionCategoria" class="form-label">Categoría</label><input id="refaccionCategoria" class="form-control" maxlength="50" required value="General"></div>
+                    <div class="mb-3"><label for="refaccionUnidad" class="form-label">Unidad de medida *</label><select id="refaccionUnidad" class="form-select" required></select><small class="text-muted">Usa siempre la misma unidad. 0.5 L = medio litro; 0.25 L = 250 ml. No hay conversión automática.</small></div>
                     <p class="text-muted mb-0">Se creará con cero existencias. Usa Reabastecer para registrar las unidades disponibles y su movimiento de entrada.</p>
                 </div>
                 <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button type="submit" class="btn btn-primary">Guardar refacción</button></div>
@@ -232,22 +233,55 @@
     </div>
     <script src="vendor/supabase-2.117.2.js"></script>
     <script src="config.js"></script>
-    <script src="cloud.js"></script>
+    <script src="cloud.js?v=20261210-1"></script>
     <script src="auth.js"></script>
     <script src="vendor/exceljs-4.4.0.min.js"></script>
     <script src="report-logo.js"></script>
-    <script src="inventory-levels.js"></script>
+    <script src="units.js?v=20261210-1"></script>
+    <script src="inventory-levels.js?v=20261210-1"></script>
     <div class="modal fade" id="minimoModal" tabindex="-1" aria-labelledby="minimoTitulo" aria-hidden="true">
       <div class="modal-dialog modal-dialog-centered"><div class="modal-content"><form id="formMinimo">
         <div class="modal-header"><h5 id="minimoTitulo" class="modal-title">Configurar mínimo</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
         <div class="modal-body"><p id="minimoNombre"></p><div id="minimoError" class="alert alert-danger d-none" role="alert"></div>
-          <label for="minimoValor" class="form-label">Existencia mínima (opcional)</label><input id="minimoValor" type="number" min="0" max="2147483647" step="1" class="form-control">
+          <label for="minimoValor" class="form-label">Existencia mínima (opcional)</label><input id="minimoValor" type="number" min="0" max="2147483647" step="0.001" class="form-control">
           <small class="text-muted">Dejar vacío elimina el mínimo. Guardar no modifica las existencias.</small></div>
         <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button type="submit" class="btn btn-primary">Guardar mínimo</button></div>
       </form></div></div>
     </div>
+    <div class="modal fade" id="unidadModal" tabindex="-1" aria-labelledby="unidadTitulo" aria-hidden="true"><div class="modal-dialog"><div class="modal-content"><form id="formUnidad">
+      <div class="modal-header"><h5 id="unidadTitulo">Definir unidad de medida</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+      <div class="modal-body"><p id="unidadNombre"></p><label for="unidadValor" class="form-label">Unidad de medida</label><select id="unidadValor" class="form-select" required></select><p class="text-muted mt-2">La unidad quedará fija para evitar mezclar medidas. Revisa los reportes pendientes del celular antes de definirla.</p><label><input type="checkbox" required> Confirmo que las existencias y el mínimo actuales corresponden a esta unidad.</label><p id="unidadError" class="text-danger" role="alert"></p></div>
+      <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button type="submit" class="btn btn-primary">Confirmar unidad</button></div>
+    </form></div></div></div>
     <script>
         const API = 'http://localhost:8000';
+        const opcionesUnidad = '<option value="">Selecciona una unidad...</option>' + Object.entries(InventoryUnits.labels).map(([v,t]) => `<option value="${v}">${t}</option>`).join('');
+        document.getElementById('refaccionUnidad').innerHTML = opcionesUnidad;
+        function actualizarUnidadEntrada() {
+            const p = inventarioPiezas.find(p => String(p.id_pieza) === document.getElementById('entradaPieza').value);
+            document.getElementById('entradaUnidad').textContent = p ? `(${InventoryUnits.symbol(p.unidad_medida)})` : '';
+            document.getElementById('entradaCantidad').step = InventoryUnits.fractional(p?.unidad_medida) ? '0.001' : '1';
+            document.getElementById('entradaCantidad').min = InventoryUnits.fractional(p?.unidad_medida) ? '0.001' : '1';
+        }
+        document.getElementById('entradaPieza').addEventListener('change', actualizarUnidadEntrada);
+        document.getElementById('entradaModal').addEventListener('show.bs.modal', actualizarUnidadEntrada);
+        document.getElementById('unidadValor').innerHTML = opcionesUnidad;
+        let unidadPieza = null;
+        document.getElementById('tabla-inventario').addEventListener('click', event => {
+            const b = event.target.closest('[data-unidad]'); if (!b) return;
+            unidadPieza = inventarioPiezas.find(p => String(p.id_pieza) === b.dataset.unidad);
+            document.getElementById('unidadNombre').textContent = `${unidadPieza.nombre}: existencia actual ${unidadPieza.stock}. Confirma en qué unidad está expresada. No se convierte esta cantidad ni los movimientos anteriores.`;
+            document.getElementById('formUnidad').reset(); document.getElementById('unidadError').textContent = '';
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('unidadModal')).show();
+        });
+        document.getElementById('formUnidad').addEventListener('submit', async event => {
+            event.preventDefault(); const b = event.target.querySelector('[type="submit"]'); if (b.disabled) return; b.disabled = true;
+            try {
+                const response = await authenticatedFetch(`${API}/api/piezas/${unidadPieza.id_pieza}/unidad`, { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({unidad_medida:document.getElementById('unidadValor').value}) });
+                const data = await response.json(); if (!response.ok) throw new Error(data.detail || 'No se pudo definir la unidad.');
+                bootstrap.Modal.getInstance(document.getElementById('unidadModal')).hide(); await actualizarInventario();
+            } catch(e) { document.getElementById('unidadError').textContent = e.message; } finally { b.disabled=false; }
+        });
         const INVENTARIO_REFRESH_INTERVAL_MS = 60000;
         let inventarioRefreshInterval = null;
         let inventarioRefreshInFlight = false;
@@ -275,7 +309,7 @@
             });
             document.getElementById('tabla-inventario').innerHTML = piezas.map(p => {
                 const estado = InventoryLevels.status(p);
-                return `<tr><td>${escapeHtml(p.nombre)}</td><td>${escapeHtml(p.codigo)}</td><td>${escapeHtml(p.categoria)}</td><td>${escapeHtml(p.stock)}</td><td>${p.stock_minimo == null ? 'Sin definir' : escapeHtml(p.stock_minimo)}</td><td><span class="badge ${estado.color}">${estado.label}</span></td><td><button type="button" class="btn btn-sm btn-outline-primary" data-minimo="${escapeHtml(p.id_pieza)}" ${!window.CampoterraCloud.enabled ? 'disabled' : ''}>Configurar mínimo</button></td></tr>`;
+                return `<tr><td>${escapeHtml(p.nombre)}</td><td>${escapeHtml(p.codigo)}</td><td>${escapeHtml(p.categoria)}</td><td>${escapeHtml(InventoryUnits.format(p.stock,p.unidad_medida))}</td><td>${p.stock_minimo == null ? 'Sin definir' : escapeHtml(InventoryUnits.format(p.stock_minimo,p.unidad_medida))}</td><td><span class="badge ${estado.color}">${estado.label}</span></td><td><button type="button" class="btn btn-sm btn-outline-primary" data-minimo="${escapeHtml(p.id_pieza)}" ${!window.CampoterraCloud.enabled ? 'disabled' : ''}>Configurar mínimo</button> ${!p.unidad_medida ? `<button type="button" class="btn btn-sm btn-outline-secondary" data-unidad="${escapeHtml(p.id_pieza)}">Definir unidad</button>` : ''}</td></tr>`;
             }).join('') || '<tr><td colspan="7" class="text-muted">No hay refacciones para mostrar.</td></tr>';
         }
         document.getElementById('buscarPieza').addEventListener('input', renderInventario);
@@ -285,7 +319,7 @@
             const button = event.target.closest('[data-minimo]');
             if (!button) return;
             minimoPieza = inventarioPiezas.find(p => String(p.id_pieza) === button.dataset.minimo);
-            document.getElementById('minimoNombre').textContent = minimoPieza.nombre;
+            document.getElementById('minimoNombre').textContent = `${minimoPieza.nombre} — ${InventoryUnits.symbol(minimoPieza.unidad_medida)}`;
             document.getElementById('minimoValor').value = minimoPieza.stock_minimo ?? '';
             document.getElementById('minimoError').classList.add('d-none');
             bootstrap.Modal.getOrCreateInstance(document.getElementById('minimoModal')).show();
@@ -297,8 +331,7 @@
             button.disabled = true;
             try {
                 const value = document.getElementById('minimoValor').value.trim();
-                const minimo = value === '' ? null : Number(value);
-                if (minimo !== null && (!Number.isInteger(minimo) || minimo < 0 || minimo > 2147483647)) throw new Error('Introduce un número entero igual o mayor que cero.');
+                const minimo = value === '' ? null : InventoryUnits.parse(value,minimoPieza.unidad_medida,true);
                 const response = await authenticatedFetch(`${API}/api/piezas/${minimoPieza.id_pieza}/minimo`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stock_minimo: minimo }) });
                 const result = await response.json();
                 if (!response.ok) throw new Error((result.detail || '').includes('schema cache') ? 'Falta instalar la actualización de mínimos en Supabase.' : result.detail || 'No se pudo guardar el mínimo.');
@@ -333,9 +366,10 @@
             const selected = selector.value;
             selector.innerHTML = '<option value="">Seleccionar pieza...</option>';
             piezas.forEach(pieza => {
-                selector.innerHTML += `<option value="${escapeHtml(pieza.id_pieza)}">${escapeHtml(pieza.nombre)} (${escapeHtml(pieza.stock)})</option>`;
+                selector.innerHTML += `<option value="${escapeHtml(pieza.id_pieza)}">${escapeHtml(pieza.nombre)} (${escapeHtml(InventoryUnits.format(pieza.stock,pieza.unidad_medida))})</option>`;
             });
             selector.value = selected;
+            actualizarUnidadEntrada();
             return true;
         }
         let movimientosInventario = [];
@@ -355,7 +389,7 @@
             document.getElementById('tabla-movimientos').innerHTML = filtrados
                 .slice(inicio, inicio + MOVIMIENTOS_POR_PAGINA).map(movimiento => {
                     const color = movimiento.tipo === 'Entrada' ? 'bg-success' : 'bg-danger';
-                    return `<tr><td>${new Date(movimiento.fecha_movimiento).toLocaleString('es-MX')}</td><td>${escapeHtml(movimiento.nombre_pieza)}</td><td><span class="badge ${color}">${escapeHtml(movimiento.tipo)}</span></td><td>${escapeHtml(movimiento.cantidad)}</td><td>${escapeHtml(movimiento.motivo)}</td></tr>`;
+                    return `<tr><td>${new Date(movimiento.fecha_movimiento).toLocaleString('es-MX')}</td><td>${escapeHtml(movimiento.nombre_pieza)}</td><td><span class="badge ${color}">${escapeHtml(movimiento.tipo)}</span></td><td>${escapeHtml(InventoryUnits.format(movimiento.cantidad,movimiento.unidad_medida))}</td><td>${escapeHtml(movimiento.motivo)}</td></tr>`;
                 }).join('') || '<tr><td colspan="5" class="text-muted">No hay movimientos para los filtros seleccionados.</td></tr>';
             document.getElementById('movimientos-rango').textContent = total
                 ? `Mostrando ${inicio + 1}–${Math.min(inicio + MOVIMIENTOS_POR_PAGINA, total)} de ${total} movimientos`
@@ -434,7 +468,7 @@
                 if (!nombre || !codigo || !categoria) throw new Error('Completa nombre, código y categoría.');
                 const response = await authenticatedFetch(`${API}/api/piezas/`, {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ nombre, codigo, categoria, stock: 0, icon: 'cog-outline' })
+                    body: JSON.stringify({ nombre, codigo, categoria, unidad_medida: document.getElementById('refaccionUnidad').value, stock: 0, icon: 'cog-outline' })
                 });
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.detail || 'No se pudo guardar. Revisa el inventario antes de reintentar.');
@@ -443,7 +477,7 @@
                 mostrarMensaje('Refacción creada. Usa Reabastecer para registrar sus existencias.', 'success');
                 try {
                     await cargarInventario();
-                    document.getElementById('entradaPieza').value = String(data.id_pieza);
+                    document.getElementById('entradaPieza').value = String(data.id_pieza); actualizarUnidadEntrada();
                 } catch { mostrarMensaje('Refacción creada, pero no se pudo actualizar la lista. Pulsa Actualizar ahora.', 'warning'); }
             } catch (error) {
                 errorBox.textContent = error.message;
@@ -461,7 +495,8 @@
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({
-                        cantidad: Number(document.getElementById('entradaCantidad').value),
+                        cantidad: InventoryUnits.parse(document.getElementById('entradaCantidad').value, inventarioPiezas.find(p => String(p.id_pieza) === document.getElementById('entradaPieza').value)?.unidad_medida),
+                        unidad_medida: inventarioPiezas.find(p => String(p.id_pieza) === document.getElementById('entradaPieza').value)?.unidad_medida ?? null,
                         motivo: document.getElementById('entradaMotivo').value || 'Reabastecimiento'
                     })
                 });

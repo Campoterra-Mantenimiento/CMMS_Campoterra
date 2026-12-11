@@ -58,7 +58,7 @@ export function reportPayload(report, capturedAt) {
   return {
     tecnico_id: report.tecnico_id, turno_id: report.turno_id, area_id: report.area_id,
     equipo_id: report.equipo_id ?? null, tipo_trabajo: tipo,
-    descripcion: report.descripcion, piezas: report.piezas.map(({ partId, qty }) => ({ partId, qty })),
+    descripcion: report.descripcion, piezas: report.piezas.map(({ partId, qty, unidad }) => ({ partId, qty, ...(unidad ? { unidad } : {}) })),
     fecha_registro: capturedAt,
   };
 }

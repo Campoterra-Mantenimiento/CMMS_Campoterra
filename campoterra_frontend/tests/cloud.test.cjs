@@ -12,7 +12,7 @@ function setup(role = 'encargado') {
         auth: {
             getSession: async () => ({ data: { session: { user: { id: 'test' } } } }),
             signInWithPassword: async () => ({}),
-            signOut: async () => { state.signedOut = true; },
+            signOut: async () => { state.signedOut = true; if (state.failLogout) throw new Error('Sin conexión'); },
         },
         rpc: async (name, args) => {
             state.rpcCalls.push({ name, args });
@@ -37,7 +37,8 @@ function setup(role = 'encargado') {
         supabase: { createClient: () => client } }, localStorage: store(), sessionStorage: store(), Response, URL, crypto: { randomUUID },
         location: { href: 'http://localhost:5500/dashboard.html', replace: value => { state.redirect = value; } } });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../cloud.js'), 'utf8'), context);
-    return { api: context.window.CampoterraCloud, escape: context.window.escapeHtml, state };
+    return { api: context.window.CampoterraCloud, escape: context.window.escapeHtml, state,
+        local: context.localStorage, session: context.sessionStorage };
 }
 test('pagina todas las filas y adapta relaciones sin alterar texto de datos', async () => {
     const { api, state } = setup();
@@ -48,11 +49,50 @@ test('pagina todas las filas y adapta relaciones sin alterar texto de datos', as
     assert.equal(rows[0].nombre_equipo, '<img onerror=bad>');
     assert.equal(state.calls.length, 2);
 });
+test('repuestos externos se incluyen en consultas y exportaciones sin perder los originales', async () => {
+    const {api,state} = setup();
+    state.reportExtras = {detalles_repuestos:'Banda (Cant: 1)', revision_repuestos:2,
+        repuestos_manuales:[{nombre:'<Pieza externa>',cantidad:2.5,unidad:'metros'}]};
+    const rows = await (await api.request('/api/bitacoras')).json();
+    assert.equal(rows[0].repuestos_inventario,'Banda (Cant: 1)');
+    assert.equal(rows[0].detalles_repuestos,'Banda (Cant: 1); <Pieza externa> (Cant: 2.5 metros) [Fuera de inventario]');
+    const response=await api.request('/api/bitacoras/7/repuestos-manuales',{method:'PUT',
+        body:JSON.stringify({revision:2,repuestos:state.reportExtras.repuestos_manuales})});
+    assert.equal(response.status,200);
+    const call=state.rpcCalls.find(c=>c.name==='guardar_repuestos_manuales');
+    assert.equal(call.args.p_folio,7);
+    assert.equal(call.args.p_revision,2);
+    assert.equal(call.args.p_repuestos[0].cantidad,2.5);
+});
 test('tablet no inicia sesión administrativa ni obtiene consultas', async () => {
     const { api, state } = setup('dispositivo');
     await assert.rejects(api.login('device@example.test', 'test', false), /exclusivo/);
     assert.equal(state.signedOut, true);
-    assert.equal((await api.request('/api/piezas/')).status, 403);
+    assert.equal((await api.request('/api/piezas/')).status, 401);
+    assert.equal(state.calls.length, 0);
+    assert.equal(state.redirect, 'login.html');
+});
+
+test('salir sin red elimina las credenciales y bloquea la sesión que conserve el cliente en memoria', async () => {
+    const {api, state, local, session} = setup();
+    for (const storage of [local, session]) storage.setItem('campoterra-pilot-auth', 'test-session');
+    state.failLogout = true;
+    await api.logout();
+    assert.equal(local.getItem('campoterra-pilot-auth'), null);
+    assert.equal(session.getItem('campoterra-pilot-auth'), null);
+    await assert.rejects(api.requireSession(), e => e.status === 401);
+    assert.equal((await api.request('/api/piezas')).status, 401);
+    assert.equal(state.calls.length, 0);
+    assert.equal(state.redirect, 'login.html');
+    // Un nuevo login explícito permite continuar, sin reutilizar la sesión anterior.
+    state.failLogout = false;
+    await api.login('boss@example.test', 'test', false);
+    assert.equal((await api.request('/api/piezas')).status, 200);
+});
+
+test('una sesión de dispositivo recibida directamente se rechaza antes de leer tablas', async () => {
+    const {api, state} = setup('dispositivo');
+    assert.equal((await api.request('/api/piezas')).status, 403);
     assert.equal(state.calls.length, 0);
     assert.equal(state.redirect, 'login.html');
 });
@@ -105,13 +145,14 @@ test('entrada conserva clave tras respuesta incierta y la renueva tras éxito', 
 
 test('alta de refacción usa RPC exclusiva sin permitir stock arbitrario', async () => {
     const { api, state } = setup();
-    const response = await api.request('/api/piezas/', { method: 'POST', body: JSON.stringify({ nombre: 'Rodamiento', codigo: 'R1', categoria: 'General', stock: 999 }) });
+    const response = await api.request('/api/piezas/', { method: 'POST', body: JSON.stringify({ nombre: 'Rodamiento', codigo: 'R1', categoria: 'General', unidad_medida: 'pieza', stock: 999 }) });
     assert.equal(response.status, 200);
     const call = state.rpcCalls.find(c => c.name === 'crear_refaccion');
     assert.equal(call.args.p_codigo, 'R1');
     assert.equal(call.args.p_nombre, 'Rodamiento');
     assert.equal(call.args.p_categoria, 'General');
-    assert.equal(Object.keys(call.args).length, 3);
+    assert.equal(call.args.p_unidad, 'pieza');
+    assert.equal(Object.keys(call.args).length, 4);
     assert.equal(state.calls.length, 0);
 });
 test('evaluaciones pagina el rango y envía notas y revisión a la función protegida', async () => {
@@ -142,20 +183,4 @@ test('actividades consulta el rango completo y guarda mediante la función del e
  assert.equal((await api.request('/api/actividades',{method:'DELETE'})).status,405);
  const device=setup('dispositivo');
  assert.equal((await device.api.request('/api/actividades?desde=2026-11-01&hasta=2026-11-07')).status,403);
-});
-
-test('repuestos externos se incluyen en consultas y exportaciones sin perder los originales', async () => {
-    const {api,state} = setup();
-    state.reportExtras = {detalles_repuestos:'Banda (Cant: 1)', revision_repuestos:2,
-        repuestos_manuales:[{nombre:'<Pieza externa>',cantidad:2.5,unidad:'metros'}]};
-    const rows = await (await api.request('/api/bitacoras')).json();
-    assert.equal(rows[0].repuestos_inventario,'Banda (Cant: 1)');
-    assert.equal(rows[0].detalles_repuestos,'Banda (Cant: 1); <Pieza externa> (Cant: 2.5 metros) [Fuera de inventario]');
-    const response=await api.request('/api/bitacoras/7/repuestos-manuales',{method:'PUT',
-        body:JSON.stringify({revision:2,repuestos:state.reportExtras.repuestos_manuales})});
-    assert.equal(response.status,200);
-    const call=state.rpcCalls.find(c=>c.name==='guardar_repuestos_manuales');
-    assert.equal(call.args.p_folio,7);
-    assert.equal(call.args.p_revision,2);
-    assert.equal(call.args.p_repuestos[0].cantidad,2.5);
 });

@@ -3,6 +3,7 @@
     const config = window.CAMPOTERRA_CONFIG;
     const enabled = config?.backend === 'supabase';
     const storageKey = 'campoterra-pilot-auth';
+    let closedLocally = false;
     let remember = localStorage.getItem('campoterra-pilot-remember') === 'true';
     const storage = {
         getItem: key => (remember ? localStorage : sessionStorage).getItem(key),
@@ -21,8 +22,15 @@
         return result(client.rpc('acceso_encargado'));
     }
     async function logout() {
-        if (client) await client.auth.signOut({ scope: 'local' });
-        storage.removeItem(storageKey);
+        closedLocally = true;
+        try {
+            if (client) await client.auth.signOut({ scope: 'local' });
+        } catch (_) {
+            // La falta de red no debe impedir salir de este navegador.
+            // Esto no garantiza la revocación del token en el servidor.
+        } finally {
+            storage.removeItem(storageKey);
+        }
     }
     async function login(email, password, persist) {
         await logout();
@@ -30,10 +38,12 @@
         localStorage.setItem('campoterra-pilot-remember', String(remember));
         const { error } = await client.auth.signInWithPassword({ email: email.trim(), password });
         if (error) throw error;
+        closedLocally = false;
         try { return await profile(); }
         catch (error) { await logout(); throw error; }
     }
     async function requireSession() {
+        if (closedLocally) throw Object.assign(new Error('Inicia sesión con la cuenta del encargado.'), { status: 401 });
         const { data, error } = await client.auth.getSession();
         if (error || !data.session) throw Object.assign(new Error('Inicia sesión con la cuenta del encargado.'), { status: 401 });
         return profile();
@@ -120,7 +130,9 @@
                         p_datos: method === 'PATCH' ? { activa: parsed.searchParams.get('activa') === 'true' } : body }));
                 } else if (route === '/api/piezas' && method === 'POST') {
                     changed = await result(client.rpc('crear_refaccion', { p_nombre: body.nombre,
-                        p_codigo: body.codigo, p_categoria: body.categoria }));
+                        p_codigo: body.codigo, p_categoria: body.categoria, p_unidad: body.unidad_medida }));
+                } else if (/^\/api\/piezas\/\d+\/unidad$/.test(route) && method === 'PUT') {
+                    changed = await result(client.rpc('configurar_unidad_refaccion', { p_pieza: Number(route.split('/')[3]), p_unidad: body.unidad_medida }));
                 } else if (/^\/api\/piezas\/\d+\/minimo$/.test(route) && method === 'PUT') {
                     changed = await result(client.rpc('configurar_minimo_refaccion', {
                         p_pieza: Number(route.split('/')[3]), p_minimo: body.stock_minimo
@@ -130,7 +142,7 @@
                     let key = sessionStorage.getItem(pending);
                     if (!key) { key = crypto.randomUUID(); sessionStorage.setItem(pending, key); }
                     changed = await result(client.rpc('registrar_entrada', { p_clave: key, p_pieza: Number(entry[1]),
-                        p_cantidad: body.cantidad, p_motivo: body.motivo || 'Reabastecimiento' }));
+                        p_cantidad: body.cantidad, p_motivo: body.motivo || 'Reabastecimiento', p_unidad: body.unidad_medida ?? null }));
                     sessionStorage.removeItem(pending);
                 } else if (method === 'POST' && (notification || route === '/api/notificaciones/leer-todas')) {
                     changed = await result(client.rpc('leer_notificaciones', { p_id: notification ? Number(notification[1]) : null }));

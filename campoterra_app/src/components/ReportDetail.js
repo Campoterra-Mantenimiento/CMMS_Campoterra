@@ -1,3 +1,4 @@
+import { unitLabel } from '../utils/units';
 import React from 'react';
 import { ImageBackground, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -88,7 +89,7 @@ export default function ReportDetail({ report, catalogs, onClose, onRetry, onLog
             {parts.length ? parts.map((part, index) => <View key={`${part.partId}-${index}`} style={[styles.partCard, styles.shadow]}>
               <View style={styles.partIcon}><Ionicons name="cog-outline" size={25} color="#166534" /></View>
               <Text style={styles.partName}>{nameFor(catalogs.piezas, 'id_pieza', part.partId, `Pieza #${part.partId}`)}</Text>
-              <Text style={styles.quantity}>× {part.qty}</Text>
+              <Text style={styles.quantity}>× {part.qty} {unitLabel(part.unidad)}</Text>
             </View>) : <View style={styles.partCard}>
               <Ionicons name="cube-outline" size={25} color="#64748b" /><Text style={styles.noParts}>Sin piezas registradas en este reporte.</Text>
             </View>}
